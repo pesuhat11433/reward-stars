@@ -3555,6 +3555,18 @@ function closeAllMenus() {
 // ---- Treasure Box (小寶盒) ----
 let historyFilter = 'all';
 
+// The photo behind a history event. Photos live on the stamp / trophy, not in the event itself,
+// so an undone stamp or a deleted theme has none any more.
+function eventPhoto(h) {
+  const t = state.themes.find(x => x.id === h.themeId);
+  if (h.type === 'stamp') {
+    const rec = h.stampId && t ? (t.stamps || []).find(s => s.id === h.stampId) : null;
+    return (rec && rec.photo) || h.photo || '';
+  }
+  if (h.type === 'redeem') return (t && t.trophy && t.trophy.photo) || h.trophyPhoto || '';
+  return '';
+}
+
 // ---- 小寶盒 hero · 太空小孩 + 斑點狗（紅底黑色宇宙） ----
 function vaultStar(cx, cy, r, rot, cls, delay) {
   let d = '';
@@ -3687,8 +3699,8 @@ function renderHistory() {
     }
   }
 
-  // History events scoped to current kid
-  let events = state.history.filter(h => {
+  // 活動歷程只放有照片的紀錄 (scoped to current kid)
+  const photoEvents = state.history.filter(h => {
     if (view.kidId) {
       const t = state.themes.find(tt => tt.id === h.themeId);
       if (h.type !== 'create_kid' && h.type !== 'delete_kid') {
@@ -3698,12 +3710,12 @@ function renderHistory() {
         if (h.kidId && h.kidId !== view.kidId) return false;
       }
     }
-    if (historyFilter === 'all') return true;
-    if (historyFilter === 'stamp') return h.type === 'stamp' || h.type === 'unstamp';
-    if (historyFilter === 'redeem') return h.type === 'redeem';
-    if (historyFilter === 'theme') return h.type === 'create_theme' || h.type === 'delete_theme' || h.type === 'reset_theme';
-    return true;
+    return !!eventPhoto(h);
   });
+  // the filter is only useful when there are photos of both kinds
+  const canFilter = ['stamp', 'redeem'].every(type => photoEvents.some(h => h.type === type));
+  if (!canFilter) historyFilter = 'all';
+  const events = photoEvents.filter(h => historyFilter === 'all' || h.type === historyFilter);
 
   const groups = {};
   events.forEach(e => {
@@ -3749,31 +3761,24 @@ function renderHistory() {
         `}
         </div>
 
+        ${days.length === 0 ? '' : `
         <div class="vault-section-title">活動歷程</div>
 
         <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
           <div class="history-filters" style="margin-bottom:0;">
-            <button class="filter-chip ${historyFilter==='all'?'active':''}" data-f="all">全部</button>
-            <button class="filter-chip ${historyFilter==='stamp'?'active':''}" data-f="stamp">集點</button>
-            <button class="filter-chip ${historyFilter==='redeem'?'active':''}" data-f="redeem">兌換</button>
-            <button class="filter-chip ${historyFilter==='theme'?'active':''}" data-f="theme">主題變更</button>
+            ${canFilter ? [['all', '全部'], ['stamp', '集點'], ['redeem', '兌換']].map(([f, label]) => `<button class="filter-chip ${historyFilter === f ? 'active' : ''}" data-f="${f}">${label}</button>`).join('') : ''}
           </div>
           <button class="polaroid-export-all-btn" onclick="exportAllPolaroids()">📥 全部匯出</button>
         </div>
 
-        ${days.length === 0 ? `
-          <div class="vault-empty" style="padding:18px 12px;">
-            <div style="font-size:34px; margin-bottom:6px;">📸</div>
-            <div class="vault-empty-text">還沒有拍立得記錄</div>
-          </div>
-        ` : days.map(day => `
+        ${days.map(day => `
           <div class="history-day">
             <div class="history-date">${formatDayHeader(day)}</div>
             <div class="polaroid-grid">
               ${groups[day].map(renderHistoryItem).join('')}
             </div>
           </div>
-        `).join('')}
+        `).join('')}`}
       </div>
     </div>
   `;
@@ -3950,7 +3955,7 @@ function renderHistoryItem(h) {
       const rReason = (stampRec && stampRec.reason) || h.reason || '';
       msg = rReason || `${kidName}集點 · 第${h.pointAt}點`;
       caption = rReason ? `${kidName} 第${h.pointAt}點` : '';
-      photo = (stampRec && stampRec.photo) || h.photo || '';
+      photo = eventPhoto(h);
       break;
     case 'unstamp':
       icon = '↩️';
@@ -3959,7 +3964,7 @@ function renderHistoryItem(h) {
     case 'redeem':
       icon = (t && t.trophy && t.trophy.emoji) || h.trophyEmoji || '🎁';
       msg = `${kidName} 兌換了「${(t && t.trophy && t.trophy.name) || h.reward || '寶物'}」🎉`;
-      photo = (t && t.trophy && t.trophy.photo) || h.trophyPhoto || '';
+      photo = eventPhoto(h);
       break;
     case 'create_theme':
       icon = '✨';
