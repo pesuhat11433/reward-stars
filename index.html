@@ -3289,6 +3289,12 @@ function renderKidStrip() {
   document.getElementById('addKidChip').onclick = () => openKidEditor(null);
 }
 
+// 卡片排序：還沒集滿的在最上面，再來是集滿等兌換、已兌換、已過期；同一類裡最近用過的在前
+const CARD_ORDER = { active: 0, 'completed-pending': 1, completed: 2, expired: 3 };
+function lastUsedAt(t) {
+  return Math.max(t.createdAt || 0, t.redeemedAt || 0, ...(t.stamps || []).map(s => s.at || 0));
+}
+
 function renderCards() {
   const content = document.getElementById('content');
 
@@ -3302,13 +3308,7 @@ function renderCards() {
   if (!kid) { content.innerHTML = ''; return; }
 
   const themes = state.themes.filter(t => t.kidId === kid.id)
-    .sort((a, b) => {
-      // active first, then completed, then expired
-      const order = { active: 0, completed: 1, expired: 2 };
-      const sa = themeStatus(a), sb = themeStatus(b);
-      if (sa !== sb) return order[sa] - order[sb];
-      return b.createdAt - a.createdAt;
-    });
+    .sort((a, b) => CARD_ORDER[themeStatus(a)] - CARD_ORDER[themeStatus(b)] || lastUsedAt(b) - lastUsedAt(a));
 
   if (themes.length === 0) {
     content.innerHTML = renderEmptyThemes(kid);
