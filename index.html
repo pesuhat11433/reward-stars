@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>集點寶貝 · 小朋友獎勵卡</title>
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<meta name="apple-mobile-web-app-title" content="集點寶貝">
+<meta name="theme-color" content="#F1ECE3">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Huninn&display=swap" rel="stylesheet">
@@ -1629,152 +1635,106 @@
     border-color: #fff;
   }
 
-  /* === Stamp celebration animation === */
+  /* === Stamp celebration: 蓋下去 → 印出貼紙 → 小朋友慶祝 → 貼紙飛回集點卡 === */
   .stamp-anim {
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    z-index: 250;
-    overflow: hidden;
-    display: none;
-    background: transparent;
+    position: fixed; inset: 0; z-index: 250; overflow: hidden; display: none;
+    --hit: .5s;                       /* the moment the stamp touches the paper */
+    --seal: min(56vw, 27vh, 250px);
   }
-  .stamp-anim.show {
-    display: block;
-    pointer-events: all;
-    cursor: pointer;
-    background: rgba(0, 0, 0, 0.72);
-    animation: anim-bg-in 0.35s ease forwards;
+  .stamp-anim.show { display: block; cursor: pointer; }
+  .sc-paper { position: absolute; inset: 0; background: var(--bg); animation: sc-fade .25s ease-out both; }
+  @keyframes sc-fade { from { opacity: 0; } to { opacity: 1; } }
+  /* theme colour floods out from the impact point */
+  .sc-wash {
+    position: absolute; left: 50%; top: 29%; width: 250vmax; height: 250vmax; margin: -125vmax 0 0 -125vmax;
+    border-radius: 50%; background: var(--sc-soft); animation: sc-wash .7s cubic-bezier(.2,.7,.2,1) var(--hit) both;
   }
-  @keyframes anim-bg-in {
-    from { background: rgba(0,0,0,0); }
-    to   { background: rgba(0,0,0,0.72); }
+  @keyframes sc-wash { from { transform: scale(0); } to { transform: scale(1); } }
+  .sc-stage { position: absolute; inset: 0; animation: sc-shake .3s linear var(--hit) both; }
+  @keyframes sc-shake {
+    0%, 100% { transform: none; } 20% { transform: translate(0, 12px); } 45% { transform: translate(-5px, -6px); }
+    70% { transform: translate(4px, 3px); }
   }
-  .stamp-anim-center {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
+  .sc-seal {
+    position: absolute; left: 50%; top: 29%; width: var(--seal); height: var(--seal);
+    margin: calc(var(--seal) / -2) 0 0 calc(var(--seal) / -2);
   }
-  .stamp-anim-sticker {
-    font-size: 120px;
-    animation: stamp-pop 1.4s cubic-bezier(.34, 1.56, .64, 1);
-    text-shadow: 0 0 48px rgba(255,255,255,0.9), 0 0 80px rgba(255,255,255,0.5);
+  .sc-print { position: absolute; inset: 0; animation: sc-print .6s var(--spring) .72s both; }
+  @keyframes sc-print {
+    0% { transform: rotate(-7deg) scale(.86); opacity: 0; } 1% { opacity: 1; }
+    100% { transform: rotate(-7deg) scale(1); opacity: 1; }
   }
-  @keyframes stamp-pop {
-    0% { transform: scale(0) rotate(-20deg); opacity: 0; }
-    20% { transform: scale(1.35) rotate(8deg); opacity: 1; }
-    35% { transform: scale(1.1) rotate(-4deg); }
-    50% { transform: scale(1.2) rotate(2deg); }
-    85% { transform: scale(1.15) rotate(0deg); opacity: 1; }
-    100% { transform: scale(0.6) rotate(0deg); opacity: 0; }
+  .sc-print > svg { width: 100%; height: 100%; display: block; }
+  .sc-sticker { position: absolute; inset: 21%; display: grid; place-items: center; font-size: calc(var(--seal) * .42); line-height: 1; }
+  .sc-ring {
+    position: absolute; inset: 0; border-radius: 50%; border: 10px solid var(--sc-main);
+    animation: sc-ring .6s ease-out var(--hit) both;
+  }
+  @keyframes sc-ring { 0% { transform: scale(.8); opacity: 0; } 5% { opacity: .9; } 100% { transform: scale(1.9); opacity: 0; } }
+  .sc-tool {
+    position: absolute; left: 50%; bottom: 8%; width: 92%; margin-left: -46%; transform-origin: 50% 100%;
+    animation: sc-drop .5s cubic-bezier(.45,0,.85,.75) both, sc-lift .5s cubic-bezier(.5,-.25,.7,.5) .72s forwards;
+  }
+  .sc-tool svg { width: 100%; display: block; animation: sc-squash .2s ease-out var(--hit) both; transform-origin: 50% 100%; }
+  @keyframes sc-drop { from { transform: translateY(-75vh) rotate(-14deg); } to { transform: none; } }
+  @keyframes sc-squash { 0%, 100% { transform: none; } 35% { transform: scale(1.12, .8); } }
+  @keyframes sc-lift { to { transform: translateY(-85vh) rotate(12deg); } }
+
+  .sc-count {
+    position: absolute; left: 0; right: 0; top: calc(29% + var(--seal) / 2 + 14px); text-align: center;
+    font-family: var(--font-title); color: var(--ink); animation: sc-pop .5s var(--spring) 1.05s both;
+  }
+  .sc-count b { font-weight: 400; font-size: 34px; line-height: 1.1; display: block; }
+  .sc-count span { font-size: 16px; color: var(--ink-soft); }
+  @keyframes sc-pop { from { transform: scale(.5); opacity: 0; } to { transform: none; opacity: 1; } }
+
+  /* the kid's own avatar */
+  .sc-kid { position: absolute; left: 50%; bottom: 1.5vh; height: 35vh; aspect-ratio: 200 / 344; transform: translateX(-50%); }
+  .sc-kid-in, .sc-kid-hop { position: absolute; inset: 0; transform-origin: 50% 100%; }
+  .sc-kid-hop { animation: sc-hop .62s ease-in-out 1.7s infinite; }
+  .sc-face { position: absolute; inset: 0; }
+  .sc-face > svg, .sc-face > img { width: 100%; height: 100%; display: block; object-fit: contain; object-position: 50% 100%; }
+  @keyframes sc-hop {
+    0%, 100% { transform: scale(1.06, .93); } 30% { transform: translateY(-2.5vh) scale(.96, 1.05) rotate(-3deg); }
+    55% { transform: translateY(-2.7vh) scale(.97, 1.04) rotate(3deg); } 85% { transform: none; }
+  }
+  .sc-kid.jump .sc-kid-in { animation: sc-jump .85s cubic-bezier(.3,1.35,.5,1) .85s both; }
+  .sc-kid.peek .sc-kid-in { animation: sc-peek .85s cubic-bezier(.3,1.35,.5,1) .85s both; }
+  .sc-kid.roll .sc-kid-in { animation: sc-roll .85s cubic-bezier(.25,.9,.4,1) .85s both; transform-origin: 50% 55%; }
+  @keyframes sc-jump { from { transform: translateY(45vh) scale(.8, 1.25); } to { transform: none; } }
+  @keyframes sc-peek { from { transform: translateX(-85vw) rotate(-28deg); } to { transform: none; } }
+  @keyframes sc-roll { from { transform: translateX(85vw) rotate(360deg); } to { transform: none; } }
+  .sc-kid.round { height: 24vh; aspect-ratio: 1; bottom: 6vh; }
+  .sc-kid.round .sc-bubble { bottom: calc(100% + 10px); }
+  .sc-kid.round .sc-face { border-radius: 50%; overflow: hidden; background: #fff; display: grid; place-items: center; font-size: 13vh; }
+  .sc-kid.round .sc-face > img { object-fit: cover; }
+  .sc-bubble {
+    position: absolute; left: 50%; bottom: calc(100% - 2px); white-space: nowrap; padding: 9px 18px; border-radius: 18px;
+    background: var(--ink); color: #fff; font-family: var(--font-title); font-size: 21px;
+    transform: translateX(-50%); transform-origin: 50% 120%; animation: sc-bubble .45s var(--spring) 1.45s both;
+  }
+  .sc-bubble::after {
+    content: ''; position: absolute; left: 50%; bottom: -7px; margin-left: -8px;
+    border: 8px solid transparent; border-bottom: none; border-top-color: var(--ink);
+  }
+  @keyframes sc-bubble { from { transform: translateX(-50%) scale(0); } to { transform: translateX(-50%) scale(1); } }
+
+  @media (max-height: 740px) {
+    .sc-wash, .sc-seal { top: 25%; }
+    .sc-count { top: calc(25% + var(--seal) / 2 + 8px); }
+    .sc-count b { font-size: 28px; } .sc-count span { font-size: 14px; }
+    .sc-kid { height: 32vh; }
+    .sc-bubble { font-size: 18px; padding: 7px 15px; }
   }
 
-  .heart-burst {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    font-size: 26px;
-    animation: heart-shoot 1.2s cubic-bezier(.2, .8, .4, 1) forwards;
-  }
-  @keyframes heart-shoot {
-    0% { transform: translate(-50%, -50%) scale(0); opacity: 0; }
-    15% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
-    100% {
-      transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(0.5) rotate(var(--rot));
-      opacity: 0;
-    }
-  }
-
-  .sparkle-burst {
-    position: absolute;
-    top: 50%; left: 50%;
-    font-size: 18px;
-    animation: sparkle-shoot 1.1s cubic-bezier(.2, .8, .4, 1) forwards;
-  }
-  @keyframes sparkle-shoot {
-    0% { transform: translate(-50%, -50%) scale(0) rotate(0deg); opacity: 0; }
-    20% { transform: translate(-50%, -50%) scale(1.4) rotate(180deg); opacity: 1; }
-    100% {
-      transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(0) rotate(540deg);
-      opacity: 0;
-    }
-  }
-
-  .rainbow-arc {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 320px;
-    height: 320px;
-    animation: rainbow-grow 1.5s ease-out forwards;
-  }
-  @keyframes rainbow-grow {
-    0% { transform: translate(-50%, -50%) scale(0) rotate(-90deg); opacity: 0; }
-    40% { opacity: 1; }
-    100% { transform: translate(-50%, -50%) scale(1.3) rotate(0deg); opacity: 0; }
-  }
-
-  /* Cute character that waves */
-  .cute-char {
-    position: absolute;
-    bottom: -200px;
-    left: 50%;
-    transform: translateX(-50%);
-    animation: char-slide 2.2s cubic-bezier(.34,1.56,.64,1) forwards;
-    text-align: center;
-  }
-  @keyframes char-slide {
-    0% { bottom: -200px; opacity: 0; }
-    20% { bottom: 30px; opacity: 1; }
-    75% { bottom: 30px; opacity: 1; }
-    100% { bottom: -200px; opacity: 0; }
-  }
-  .cute-char-body {
-    width: 140px;
-    height: 140px;
-    margin: 0 auto;
-    filter: drop-shadow(0 8px 24px rgba(0,0,0,0.2));
-  }
-  .cute-char-bubble {
-    background: white;
-    border-radius: 20px;
-    padding: 8px 16px;
-    margin-bottom: 8px;
-    display: inline-block;
-    font-weight: 800;
-    font-size: 15px;
-    color: var(--ink);
-    box-shadow: 0 4px 14px rgba(0,0,0,0.15);
-    position: relative;
-    animation: bubble-bounce 0.5s 0.4s both;
-  }
-  .cute-char-bubble::after {
-    content: '';
-    position: absolute;
-    bottom: -8px;
-    left: 50%;
-    transform: translateX(-50%);
-    border-left: 8px solid transparent;
-    border-right: 8px solid transparent;
-    border-top: 8px solid white;
-  }
-  @keyframes bubble-bounce {
-    0% { transform: scale(0); }
-    60% { transform: scale(1.15); }
-    100% { transform: scale(1); }
-  }
-  .cute-char-wave {
-    animation: wave 0.6s ease-in-out 0.4s 3;
-    transform-origin: 30% 70%;
-    display: inline-block;
-  }
-  @keyframes wave {
-    0%, 100% { transform: rotate(0deg); }
-    25% { transform: rotate(20deg); }
-    75% { transform: rotate(-15deg); }
-  }
+  /* leaving: everything clears while the sticker flies to its cell */
+  .stamp-anim.leaving { pointer-events: none; }
+  .stamp-anim .sc-paper, .stamp-anim .sc-wash, .stamp-anim .sc-stage { transition: opacity .35s ease; }
+  .stamp-anim.leaving .sc-paper, .stamp-anim.leaving .sc-wash, .stamp-anim.leaving .sc-stage { opacity: 0 !important; animation-name: none; }
+  .sc-fly { position: fixed; z-index: 260; pointer-events: none; display: grid; place-items: center; line-height: 1; }
+  .stamp-cell.waiting { visibility: hidden; }
+  .stamp-cell.landed { animation: sc-land .55s var(--spring) both !important; }
+  @keyframes sc-land { 0% { transform: scale(.7); } 45% { transform: scale(1.25, 1.12); } 100% { transform: none; } }
 
   /* Redeem dialog trophy preview */
   .reward-photo-pick {
@@ -3126,242 +3086,151 @@ function closeModal() {
   document.getElementById('modal').classList.remove('show');
 }
 
-// ---- Confetti ----
+// ---- Confetti pieces shared by every burst (flat, cut-paper shapes) ----
+const BURST_COLORS = ['#FBC444', '#F26FAE', '#E5453A', '#4A7FD0', '#F59A5E', '#2E5C49'];
+const BURST_SHAPES = [
+  c => `<svg viewBox="-10 -10 20 20"><path d="M0,-10 C1.6,-1.6 1.6,-1.6 10,0 C1.6,1.6 1.6,1.6 0,10 C-1.6,1.6 -1.6,1.6 -10,0 C-1.6,-1.6 -1.6,-1.6 0,-10Z" fill="${c}"/></svg>`,
+  c => `<svg viewBox="-10 -10 20 20"><path d="M-7,0 H7" stroke="${c}" stroke-width="4" stroke-linecap="round"/></svg>`,
+  c => `<svg viewBox="-10 -10 20 20"><path d="M-7,-2 Q0,9 7,-2" stroke="${c}" stroke-width="3.6" fill="none" stroke-linecap="round"/></svg>`,
+  c => `<svg viewBox="-10 -10 20 20"><circle r="5.5" stroke="${c}" stroke-width="3.4" fill="none"/></svg>`,
+  c => `<svg viewBox="-10 -10 20 20"><path d="M0,-7 V7 M-7,0 H7" stroke="${c}" stroke-width="3.6" stroke-linecap="round"/></svg>`,
+];
+
+// ---- Confetti rain (card completed / reward redeemed) ----
 function burstConfetti() {
   const c = document.getElementById('confetti');
   c.style.display = 'block';
   c.innerHTML = '';
-  const palette = ['#FF8FA3','#FFD66B','#8DD9C0','#9BC9F2','#C7B0E6','#FF7F66'];
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 70; i++) {
     const piece = document.createElement('div');
     piece.className = 'confetti-piece';
-    const tx = (Math.random() - 0.5) * window.innerWidth * 1.4;
-    const ty = (Math.random() * 0.6 + 0.2) * window.innerHeight;
-    piece.style.setProperty('--tx', tx + 'px');
-    piece.style.setProperty('--ty', ty + 'px');
-    piece.style.background = palette[i % palette.length];
-    piece.style.borderRadius = Math.random() > 0.5 ? '50%' : '2px';
+    piece.style.setProperty('--tx', (Math.random() - 0.5) * window.innerWidth * 1.4 + 'px');
+    piece.style.setProperty('--ty', (Math.random() * 0.6 + 0.2) * window.innerHeight + 'px');
+    piece.innerHTML = BURST_SHAPES[i % BURST_SHAPES.length](BURST_COLORS[i % BURST_COLORS.length]);
     piece.style.animationDelay = (Math.random() * 0.2) + 's';
     c.appendChild(piece);
   }
   setTimeout(() => { c.style.display = 'none'; }, 2200);
 }
 
-// ---- Stamp celebration animations ----
-const ANIMATIONS = ['hearts', 'sparkles', 'character', 'rainbow', 'fireworks'];
+// ---- Stamp celebration ----
+const PRAISES = ['你好棒！', '一級棒！', '繼續加油！', '超厲害！', '做得好！', '太強了！'];
+const STAMP_TOOL_SVG = `<svg viewBox="0 0 200 210" aria-hidden="true">
+    <path d="M106,8 C132,8 148,26 146,50 C144,72 128,80 126,100 L130,140 L86,140 L90,100 C88,80 70,72 70,50 C70,26 84,8 106,8Z" fill="#26262B"/>
+    <path d="M100,4 C126,4 141,22 139,46 C137,68 121,76 119,98 L122,140 L78,140 L81,98 C79,76 63,68 61,46 C59,22 74,4 100,4Z" fill="#E5453A"/>
+    <path d="M76,40 C77,28 84,20 94,18" stroke="#fff" stroke-width="7" stroke-linecap="round" fill="none" opacity=".75"/>
+    <path d="M30,140 H182 Q192,140 192,150 V206 H20 V150 Q20,140 30,140Z" fill="#26262B"/>
+    <path d="M18,134 H172 Q184,134 184,146 V200 H6 V146 Q6,134 18,134Z" fill="#FBC444"/>
+    <path d="M6,182 H184 V200 H6Z" fill="#F59A5E"/>
+  </svg>`;
 
-function playStampAnimation(sticker, theme) {
+function sealSVG(color) {
+  const N = 14, pts = [];
+  for (let i = 0; i <= N * 12; i++) {
+    const a = i / (N * 12) * Math.PI * 2, r = 92 + 6 * Math.cos(a * N);
+    pts.push((100 + Math.cos(a) * r).toFixed(1) + ',' + (100 + Math.sin(a) * r).toFixed(1));
+  }
+  return `<svg viewBox="0 0 200 200" aria-hidden="true"><path d="M${pts.join('L')}Z" fill="${color}"/><circle cx="100" cy="100" r="78" fill="#FFFDF8"/>` +
+    `<circle cx="100" cy="100" r="70" fill="none" stroke="${color}" stroke-width="3" stroke-dasharray="1 9" stroke-linecap="round"/></svg>`;
+}
+
+// Who celebrates: an uploaded 慶祝角色, else the kid's own full-body avatar with a happy face,
+// else (photo or old emoji avatar) their picture in a circle.
+function celebrationCharacter(kid) {
+  const custom = getIllustration('character');
+  if (custom) return { cls: '', html: `<img src="${escapeAttr(custom)}" alt="">` };
+  const happy = { eyes: 'smile', mouth: 'grin', blush: 'pink' };
+  if (!kid) return { cls: '', html: avatarSVG({ ...AV_DEFAULT, ...happy }, { viewBox: AV_FULL_VIEWBOX }) };
+  if (kid.avatarParts && String(kid.avatar).startsWith('data:image/svg')) {
+    return { cls: '', html: avatarSVG({ ...kid.avatarParts, ...happy }, { viewBox: AV_FULL_VIEWBOX }) };
+  }
+  return { cls: 'round', html: renderStickerHTML(kid.avatar, { size: '100%' }) };
+}
+
+let endStampAnimation = null;
+function playStampAnimation(sticker, theme, onDone) {
+  if (endStampAnimation) endStampAnimation(true);
   const overlay = document.getElementById('stampAnim');
-  overlay.innerHTML = '';
+  const still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const color = COLORS.find(c => c.name === theme.color) || COLORS[0];
+  const kid = state.kids.find(k => k.id === theme.kidId);
+  const who = celebrationCharacter(kid);
+  const left = theme.goal - theme.points;
+  const praise = left <= 0 ? '集滿了！' : (kid && Math.random() < .4 ? `${kid.name}好棒！` : PRAISES[Math.floor(Math.random() * PRAISES.length)]);
+  const move = ['jump', 'peek', 'roll'][Math.floor(Math.random() * 3)];
+
+  overlay.style.setProperty('--sc-main', color.main);
+  overlay.style.setProperty('--sc-soft', color.soft);
+  overlay.innerHTML = `
+    <div class="sc-paper"></div>
+    <div class="sc-wash"></div>
+    <div class="sc-stage">
+      <div class="sc-seal">
+        <div class="sc-ring"></div>
+        <div class="sc-print">${sealSVG(color.main)}<div class="sc-sticker">${renderStickerHTML(sticker, { size: '100%' })}</div></div>
+        ${still ? '' : `<div class="sc-tool">${STAMP_TOOL_SVG}</div>`}
+      </div>
+      <div class="sc-count"><b>${theme.points} / ${theme.goal}</b><span>${left > 0 ? `再 ${left} 點就集滿囉` : '可以換獎勵囉'}</span></div>
+      <div class="sc-kid ${move} ${who.cls}">
+        <div class="sc-kid-in"><div class="sc-kid-hop"><div class="sc-face">${who.html}</div><div class="sc-bubble">${escapeHtml(praise)}</div></div></div>
+      </div>
+    </div>`;
+  overlay.classList.remove('leaving');
   overlay.classList.add('show');
-  const which = ANIMATIONS[Math.floor(Math.random() * ANIMATIONS.length)];
 
-  if (which === 'hearts') {
-    animHearts(overlay, sticker);
-  } else if (which === 'sparkles') {
-    animSparkles(overlay, sticker);
-  } else if (which === 'character') {
-    animCharacter(overlay, sticker);
-  } else if (which === 'rainbow') {
-    animRainbow(overlay, sticker);
-  } else {
-    animFireworks(overlay, sticker);
-  }
+  // the new stamp stays hidden on the card until the sticker lands there
+  const findCell = () => document.querySelector(`.stamp-cell[data-theme="${theme.id}"][data-idx="${theme.points - 1}"]`);
+  const cell = findCell();
+  if (cell) { cell.scrollIntoView({ block: 'nearest' }); cell.classList.add('waiting'); }
 
-  // Click anywhere to dismiss early
-  overlay.onclick = () => {
-    overlay.classList.remove('show');
-    overlay.innerHTML = '';
+  const timers = [];
+  const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+  let done = false;
+  const end = skip => {
+    if (done) return;
+    done = true;
+    endStampAnimation = null;
+    timers.forEach(clearTimeout);
+    overlay.onclick = null;
+    const target = findCell();
+    const land = () => { if (target) { target.classList.remove('waiting'); if (!still) target.classList.add('landed'); } };
+    const from = overlay.querySelector('.sc-sticker').getBoundingClientRect();
+    const to = target && target.getBoundingClientRect();
+    if (skip || still || !to || !to.width) {
+      overlay.classList.remove('show');
+      overlay.innerHTML = '';
+      land();
+    } else {
+      const fly = document.createElement('div');
+      fly.className = 'sc-fly';
+      fly.style.cssText = `left:${from.left}px;top:${from.top}px;width:${from.width}px;height:${from.height}px;font-size:${from.height * .72}px`;
+      fly.innerHTML = renderStickerHTML(sticker, { size: '100%' });
+      document.body.appendChild(fly);
+      overlay.querySelector('.sc-sticker').style.visibility = 'hidden';
+      overlay.classList.add('leaving');
+      const dx = to.left + to.width / 2 - from.left - from.width / 2, dy = to.top + to.height / 2 - from.top - from.height / 2;
+      const s = to.width * .8 / from.width;
+      fly.animate([
+        { transform: 'rotate(-7deg)', easing: 'cubic-bezier(.3,0,.6,1)' },
+        { transform: `translate(${dx * .35}px, ${Math.min(0, dy) * .5 - 50}px) scale(1.12) rotate(10deg)`, offset: .4, easing: 'cubic-bezier(.5,0,.8,.6)' },
+        { transform: `translate(${dx}px, ${dy}px) scale(${s})` },
+      ], { duration: 560 }).onfinish = () => {
+        fly.remove(); land();
+        if (target) confettiBurst(target, 10);
+        if (!endStampAnimation) { overlay.classList.remove('show', 'leaving'); overlay.innerHTML = ''; }
+      };
+    }
+    if (onDone) setTimeout(onDone, skip || still ? 0 : 600);
   };
-
-  const timer = setTimeout(() => {
-    overlay.classList.remove('show');
-    overlay.innerHTML = '';
-  }, 2400);
-
-  // Cancel auto-dismiss if user clicked
-  overlay.addEventListener('click', () => clearTimeout(timer), { once: true });
-}
-
-function makeCenterSticker(sticker) {
-  const wrap = document.createElement('div');
-  wrap.className = 'stamp-anim-center';
-  const big = document.createElement('div');
-  big.className = 'stamp-anim-sticker';
-  // Resolve sticker — handle both emoji and image (lib:xxx) values
-  const resolved = resolveSticker(sticker);
-  if (resolved.type === 'image') {
-    big.innerHTML = `<img src="${escapeAttr(resolved.src)}" alt="" style="width:140px; height:140px; object-fit:contain;">`;
-  } else {
-    big.textContent = resolved.value;
+  endStampAnimation = end;
+  overlay.onclick = () => end(true);          // tap anywhere to skip
+  if (!still) {
+    later(() => {
+      if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) { try { navigator.vibrate(30); } catch (e) {} }
+      confettiBurst(overlay.querySelector('.sc-seal'), 22, 2.9);
+    }, 510);
   }
-  wrap.appendChild(big);
-  return wrap;
-}
-
-function animHearts(overlay, sticker) {
-  overlay.appendChild(makeCenterSticker(sticker));
-  const hearts = ['❤️','💖','💕','💗','💝','💘'];
-  for (let i = 0; i < 14; i++) {
-    const h = document.createElement('div');
-    h.className = 'heart-burst';
-    h.textContent = hearts[i % hearts.length];
-    const angle = (i / 14) * Math.PI * 2;
-    const dist = 140 + Math.random() * 120;
-    h.style.setProperty('--dx', Math.cos(angle) * dist + 'px');
-    h.style.setProperty('--dy', Math.sin(angle) * dist + 'px');
-    h.style.setProperty('--rot', (Math.random() * 720 - 360) + 'deg');
-    h.style.animationDelay = (Math.random() * 0.15) + 's';
-    overlay.appendChild(h);
-  }
-}
-
-function animSparkles(overlay, sticker) {
-  overlay.appendChild(makeCenterSticker(sticker));
-  const sparkles = ['✨','⭐','🌟','💫','✦','✧'];
-  for (let i = 0; i < 22; i++) {
-    const s = document.createElement('div');
-    s.className = 'sparkle-burst';
-    s.textContent = sparkles[i % sparkles.length];
-    const angle = (i / 22) * Math.PI * 2;
-    const dist = 100 + Math.random() * 200;
-    s.style.setProperty('--dx', Math.cos(angle) * dist + 'px');
-    s.style.setProperty('--dy', Math.sin(angle) * dist + 'px');
-    s.style.color = ['#FFD66B','#FF8FA3','#8DD9C0','#9BC9F2','#C7B0E6'][i % 5];
-    s.style.animationDelay = (Math.random() * 0.2) + 's';
-    overlay.appendChild(s);
-  }
-}
-
-function animRainbow(overlay, sticker) {
-  const arc = document.createElement('div');
-  arc.className = 'rainbow-arc';
-  arc.innerHTML = `
-    <svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        <linearGradient id="rb1" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stop-color="#FF6B6B"/>
-          <stop offset="20%" stop-color="#FFD66B"/>
-          <stop offset="40%" stop-color="#8DD9C0"/>
-          <stop offset="60%" stop-color="#9BC9F2"/>
-          <stop offset="80%" stop-color="#C7B0E6"/>
-          <stop offset="100%" stop-color="#FF8FA3"/>
-        </linearGradient>
-      </defs>
-      <path d="M 30 150 A 70 70 0 0 1 170 150" fill="none" stroke="url(#rb1)" stroke-width="22" stroke-linecap="round"/>
-      <path d="M 30 150 A 70 70 0 0 1 170 150" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" opacity="0.6"/>
-    </svg>
-  `;
-  overlay.appendChild(arc);
-  overlay.appendChild(makeCenterSticker(sticker));
-  // Sparkles falling
-  for (let i = 0; i < 10; i++) {
-    const s = document.createElement('div');
-    s.className = 'sparkle-burst';
-    s.textContent = '✨';
-    s.style.setProperty('--dx', (Math.random() * 400 - 200) + 'px');
-    s.style.setProperty('--dy', (Math.random() * 200 + 100) + 'px');
-    s.style.color = '#FFD66B';
-    s.style.animationDelay = (0.3 + Math.random() * 0.4) + 's';
-    overlay.appendChild(s);
-  }
-}
-
-function animFireworks(overlay, sticker) {
-  overlay.appendChild(makeCenterSticker(sticker));
-  const colors = ['#FF8FA3','#FFD66B','#8DD9C0','#9BC9F2','#C7B0E6','#FF6B6B'];
-  // Two firework bursts at offset positions
-  for (let burst = 0; burst < 3; burst++) {
-    const cx = (burst === 0 ? -180 : burst === 1 ? 180 : 0);
-    const cy = (burst === 0 ? -100 : burst === 1 ? -100 : -180);
-    for (let i = 0; i < 14; i++) {
-      const p = document.createElement('div');
-      p.className = 'sparkle-burst';
-      p.textContent = '•';
-      p.style.fontSize = '24px';
-      const angle = (i / 14) * Math.PI * 2;
-      const dist = 80;
-      p.style.setProperty('--dx', (cx + Math.cos(angle) * dist) + 'px');
-      p.style.setProperty('--dy', (cy + Math.sin(angle) * dist) + 'px');
-      p.style.color = colors[burst % colors.length];
-      p.style.animationDelay = (burst * 0.25) + 's';
-      overlay.appendChild(p);
-    }
-  }
-}
-
-function animCharacter(overlay, sticker) {
-  overlay.appendChild(makeCenterSticker(sticker));
-  const greetings = ['你好棒~！','Hi! 一級棒','繼續加油！','GOOD JOB!','超厲害的！','Yeah! 🎵'];
-  const customChar = getIllustration('character');
-  const char = document.createElement('div');
-  char.className = 'cute-char';
-  if (customChar) {
-    char.innerHTML = `
-      <div class="cute-char-bubble">${greetings[Math.floor(Math.random() * greetings.length)]}</div>
-      <div><img class="cute-char-body" src="${escapeAttr(customChar)}" alt="" style="object-fit:contain;"></div>
-    `;
-    // Floating hearts
-    for (let i = 0; i < 6; i++) {
-      const s = document.createElement('div');
-      s.className = 'sparkle-burst';
-      s.textContent = ['💖','✨','⭐'][i % 3];
-      s.style.setProperty('--dx', (Math.random() * 300 - 150) + 'px');
-      s.style.setProperty('--dy', (Math.random() * -300) + 'px');
-      s.style.animationDelay = (0.5 + Math.random() * 0.4) + 's';
-      overlay.appendChild(s);
-    }
-    overlay.appendChild(char);
-    return;
-  }
-  char.innerHTML = `
-    <div class="cute-char-bubble">${greetings[Math.floor(Math.random() * greetings.length)]}</div>
-    <div>
-      <svg class="cute-char-body" viewBox="0 0 140 140" xmlns="http://www.w3.org/2000/svg">
-        <!-- Hair back -->
-        <ellipse cx="70" cy="68" rx="50" ry="58" fill="#3D2A5F"/>
-        <!-- Face -->
-        <ellipse cx="70" cy="74" rx="38" ry="42" fill="#FFE0CF"/>
-        <!-- Hair front bangs -->
-        <path d="M30 60 Q50 38 70 42 Q90 38 110 60 Q105 50 90 45 Q80 40 70 42 Q60 40 50 45 Q35 50 30 60 Z" fill="#3D2A5F"/>
-        <!-- Side hair -->
-        <path d="M32 70 Q24 100 32 120 L40 118 Q36 95 40 75 Z" fill="#3D2A5F"/>
-        <path d="M108 70 Q116 100 108 120 L100 118 Q104 95 100 75 Z" fill="#3D2A5F"/>
-        <!-- Cheeks -->
-        <ellipse cx="50" cy="85" rx="6" ry="4" fill="#FFB5BA" opacity="0.8"/>
-        <ellipse cx="90" cy="85" rx="6" ry="4" fill="#FFB5BA" opacity="0.8"/>
-        <!-- Eyes (smiling) -->
-        <path d="M52 75 Q56 70 60 75" stroke="#2B2A33" stroke-width="3" fill="none" stroke-linecap="round"/>
-        <path d="M80 75 Q84 70 88 75" stroke="#2B2A33" stroke-width="3" fill="none" stroke-linecap="round"/>
-        <!-- Sparkle in eyes -->
-        <circle cx="58" cy="73" r="1.5" fill="#FFD66B"/>
-        <circle cx="86" cy="73" r="1.5" fill="#FFD66B"/>
-        <!-- Mouth -->
-        <path d="M64 92 Q70 98 76 92" stroke="#2B2A33" stroke-width="2.5" fill="#FF8FA3" stroke-linecap="round"/>
-        <!-- Body / collar -->
-        <path d="M40 116 Q70 110 100 116 L100 140 L40 140 Z" fill="#FF8FA3"/>
-        <!-- Star on chest -->
-        <path d="M70 125 L72 130 L77 130 L73 133 L75 138 L70 135 L65 138 L67 133 L63 130 L68 130 Z" fill="#FFD66B"/>
-        <!-- Waving hand -->
-        <g class="cute-char-wave">
-          <ellipse cx="115" cy="80" rx="10" ry="13" fill="#FFE0CF"/>
-          <path d="M110 75 Q108 72 110 70 M115 73 Q113 70 115 68 M119 75 Q117 72 119 70" stroke="#FFE0CF" stroke-width="4" stroke-linecap="round"/>
-        </g>
-      </svg>
-    </div>
-  `;
-  overlay.appendChild(char);
-
-  // A few small hearts/stars floating
-  for (let i = 0; i < 6; i++) {
-    const s = document.createElement('div');
-    s.className = 'sparkle-burst';
-    s.textContent = ['💖','✨','⭐'][i % 3];
-    s.style.setProperty('--dx', (Math.random() * 300 - 150) + 'px');
-    s.style.setProperty('--dy', (Math.random() * -300) + 'px');
-    s.style.animationDelay = (0.5 + Math.random() * 0.4) + 's';
-    overlay.appendChild(s);
-  }
+  later(() => end(false), still ? 2000 : 3200);
 }
 
 // ---- Render ----
@@ -4304,14 +4173,12 @@ function commitStamp(tid, payload) {
   });
   saveState();
   render();
-  // Play celebration animation
-  playStampAnimation(record.sticker, t);
-  if (t.points === t.goal) {
-    setTimeout(() => {
+  playStampAnimation(record.sticker, t, () => {
+    if (t.points === t.goal) {
       burstConfetti();
-      toast('集滿了！可以兌換獎勵囉 🎉');
-    }, 900);
-  }
+      toast('集滿了！可以兌換獎勵囉');
+    }
+  });
 }
 
 // Remove a specific stamp by index
@@ -4747,7 +4614,7 @@ const CAT_LABELS = {
   illustrations: '招牌角色 + 插畫',
 };
 const ILLUST_SLOTS = [
-  { key:'character', name:'揮手角色', desc:'蓋章時跳出的Q版可愛角色（建議 512×512 PNG）' },
+  { key:'character', name:'慶祝角色', desc:'蓋章成功時跳出來的角色。預設是小朋友自己的頭像，上傳後改用這張（建議去背 PNG）' },
   { key:'welcome', name:'歡迎頁插畫', desc:'第一次打開App看到的插畫' },
   { key:'empty', name:'空狀態插畫', desc:'還沒設定主題時的插畫' },
   { key:'logo', name:'招牌 LOGO', desc:'標題旁的小圖示' },
@@ -4804,6 +4671,7 @@ function openLibrary() {
 function builtinIllustration(key) {
   try {
     let html = '';
+    if (key === 'character') return `<div class="illust-builtin">${celebrationCharacter(state.kids.find(k => k.id === view.kidId)).html}</div>`;
     if (key === 'welcome') html = renderWelcome();
     else if (key === 'empty') html = renderEmptyThemes({ name: '', color: (COLORS[0] || {}).name });
     else if (key === 'logo') return `<div class="illust-builtin">${BRAND_LOGO_SVG}</div>`;
@@ -6552,29 +6420,21 @@ setInterval(() => {
 })();
 
 // Confetti pieces drawn in the illustration style (sparkles, dashes, arcs, rings, plus)
-function confettiBurst(el, count) {
+function confettiBurst(el, count, spread) {
   if (!el) return;
   const r = el.getBoundingClientRect();
   const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-  const cols = ['#FBC444', '#F26FAE', '#E5453A', '#4A7FD0', '#F59A5E', '#2E5C49'];
-  const SHAPES = [
-    c => `<svg viewBox="-10 -10 20 20"><path d="M0,-10 C1.6,-1.6 1.6,-1.6 10,0 C1.6,1.6 1.6,1.6 0,10 C-1.6,1.6 -1.6,1.6 -10,0 C-1.6,-1.6 -1.6,-1.6 0,-10Z" fill="${c}"/></svg>`,
-    c => `<svg viewBox="-10 -10 20 20"><path d="M-7,0 H7" stroke="${c}" stroke-width="4" stroke-linecap="round"/></svg>`,
-    c => `<svg viewBox="-10 -10 20 20"><path d="M-7,-2 Q0,9 7,-2" stroke="${c}" stroke-width="3.6" fill="none" stroke-linecap="round"/></svg>`,
-    c => `<svg viewBox="-10 -10 20 20"><circle r="5.5" stroke="${c}" stroke-width="3.4" fill="none"/></svg>`,
-    c => `<svg viewBox="-10 -10 20 20"><path d="M0,-7 V7 M-7,0 H7" stroke="${c}" stroke-width="3.6" stroke-linecap="round"/></svg>`,
-  ];
-  const n = count || 12;
+  const n = count || 12, k = spread || 1;
   for (let i = 0; i < n; i++) {
     const piece = document.createElement('div');
     piece.className = 'burst-piece';
-    piece.innerHTML = SHAPES[i % SHAPES.length](cols[(i * 7 + Math.floor(Math.random() * 3)) % cols.length]);
+    piece.innerHTML = BURST_SHAPES[i % BURST_SHAPES.length](BURST_COLORS[(i * 7 + Math.floor(Math.random() * 3)) % BURST_COLORS.length]);
     document.body.appendChild(piece);
     const ang = (i / n) * Math.PI * 2 + Math.random() * 0.5;
-    const dist = 38 + Math.random() * 34;
+    const dist = (38 + Math.random() * 34) * k;
     const dx = Math.cos(ang) * dist, dy = Math.sin(ang) * dist;
     const rot = (Math.random() - 0.5) * 300;
-    const size = 0.8 + Math.random() * 0.7;
+    const size = (0.8 + Math.random() * 0.7) * Math.sqrt(k);
     const at = (x, y) => `translate(${cx + x - 8}px, ${cy + y - 8}px)`;
     piece.animate([
       { transform: `${at(0, 0)} scale(.2) rotate(0deg)`, opacity: 1 },
