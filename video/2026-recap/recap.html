@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>集點寶貝 2026 回顧</title>
+<link rel="stylesheet" href="/fonts/chiron-goround-tc/900.css">
+<link rel="stylesheet" href="/fonts/chiron-goround-tc/700.css">
+<link rel="stylesheet" href="/fonts/chiron-goround-tc/500.css">
+<style>
+html,body{margin:0;background:#222}
+#stage{position:relative;width:1080px;height:1920px;overflow:hidden;background:#FCFCFA;font-family:"Chiron GoRound TC",sans-serif;font-weight:900;color:#2E3238}
+#stage *{position:absolute;box-sizing:border-box}
+.sc{inset:0;overflow:hidden;display:none}
+.t span,.in{position:static!important}
+.chip{height:78px;border-radius:24px;background:#fff;box-shadow:0 4px 18px #0001;font-size:34px;font-weight:700;display:flex;align-items:center;justify-content:center;white-space:nowrap}
+</style></head><body><div id="stage"></div>
+<script type="module">
+// Every frame is a pure function of time: seek(t) draws second t. render.mjs steps through it.
+const A = '/assets/', W = 1080, H = 1920, D2R = Math.PI / 180;
+
+// ---- borrow the avatar maker straight from the app so the characters always match it
+const app = await (await fetch('/index.html')).text();
+const a0 = app.indexOf("const AV_INK = '"), a1 = app.indexOf('function mountOptionArc('), b0 = app.indexOf('function avatarSVG('), b1 = app.indexOf('function avatarDataURI(');
+if ([a0, a1, b0, b1].some(i => i < 0)) throw new Error('avatar code not found in index.html');
+const AVT = new Function(app.slice(a0, a1) + app.slice(b0, b1) + `
+  const HAT = ['fire','police','pirate','chef','conductor','dino'];
+  function back(parts){ // same body from behind: no print, no face, a full head of hair
+    const p = avFillClothes(Object.assign({}, AV_DEFAULT, parts)); p._pfx = 'bk' + (++AV_SEQ) + '_';
+    const keep = TOPS[p.top].extra; TOPS[p.top].extra = null; const c = avBody(p); TOPS[p.top].extra = keep;
+    const hair = '<path d="M36,112 C30,54 66,40 100,40 C134,40 170,54 164,112 L163,158 C140,172 60,172 37,158Z" fill="' + p.hairColor + '" stroke="#231815" stroke-width="3"/><path d="M70,70 C64,96 64,126 68,150 M100,62 V156 M130,70 C136,96 136,126 132,150" stroke="#fff" stroke-opacity=".13" stroke-width="4" fill="none" stroke-linecap="round"/>';
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 344">' + avDefs(p) + avBodySkin(p) + c.fitted + avBodyLine() + c.over + avHead(p) + hair + (p.acc === 'none' ? '' : avAcc(p)) + avOutfitBack(p) + '</svg>';
+  }
+  function clothes(parts, vb){ const p = avFillClothes(Object.assign({}, AV_DEFAULT, parts)); p._pfx = 'cl' + (++AV_SEQ) + '_'; const c = avBody(p);
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + vb + '">' + avDefs(p) + c.fitted + c.over + '</svg>'; }
+  return { front: (p, vb) => avatarSVG(p, { viewBox: vb || AV_FULL_VIEWBOX }), back, clothes };`)();
+const uri = s => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s);
+
+// ---- helpers
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (a, b, k) => a + (b - a) * k;
+const P = (t, a, b) => clamp((t - a) / (b - a));
+const io = k => k < .5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2, out = k => 1 - (1 - k) ** 4, inn = k => k ** 3;
+const back = k => 1 + 2.4 * (k - 1) ** 3 + 1.4 * (k - 1) ** 2;
+const spring = s => s <= 0 ? 0 : 1 - Math.exp(-9 * s) * Math.cos(20 * s);   // settles after a wobble
+const flip = (t, per, lag = 0) => Math.tanh(3.2 * Math.sin((t - lag) * 2 * Math.PI / per)); // snappy left/right
+const css = (e, o) => { for (const k in o) e.style[k] = typeof o[k] === 'number' && !['opacity', 'zIndex'].includes(k) ? o[k] + 'px' : o[k]; return e; };
+const el = (p, o = {}, html = '', tag = 'div') => { const e = document.createElement(tag); css(e, o); if (html) e.innerHTML = html; p.appendChild(e); return e; };
+const img = (p, src, o) => { const e = el(p, o, '', 'img'); e.src = src; return e; };
+const show = (e, v) => { e.style.display = v ? 'block' : 'none'; };
+const T = (e, s) => { e.style.transform = s; };
+const mix = (a, b, k) => { const h = s => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16)); const x = h(a), y = h(b); return `rgb(${x.map((v, i) => Math.round(lerp(v, y[i], k)))})`; };
+const stage = document.getElementById('stage');
+const defs = el(stage, { width: 0, height: 0 }, `<svg width="0" height="0"><filter id="vb" x="-5%" y="-40%" width="110%" height="180%"><feGaussianBlur id="vbg" stdDeviation="0 0"/></filter></svg>`);
+const scenes = [];
+const scene = (a, b, bg, build) => { const r = el(stage, { background: bg }); r.className = 'sc'; scenes.push({ a, b, r, f: build(r) }); };
+
+// chunky letter: a stack of shadows is the side wall, its direction follows the swing
+const wall = (e, dx, dy, side, edge, n = 16) => { let s = ''; for (let i = 1; i <= n; i++) s += `${(dx * i / n).toFixed(1)}px ${(dy * i / n).toFixed(1)}px 0 ${i === n ? edge : side},`; e.style.textShadow = s.slice(0, -1); };
+const word = (p, str, size, x, y, gap, color) => [...str].map((c, i) => el(p, { left: x + i * gap, top: y, width: gap, height: size * 1.1, lineHeight: size * 1.1 + 'px', textAlign: 'center', fontSize: size, color, webkitTextStroke: '6px #8a8f96', paintOrder: 'stroke fill' }, c));
+
+// paper doll that turns around its vertical axis and can change clothes while it does
+function Doll(p, outfits, h, o = {}) {
+  const w = h * 200 / 344, r = el(p, Object.assign({ width: w, height: h, left: W / 2 - w / 2, transformOrigin: '50% 100%' }, o));
+  const mk = s => img(r, uri(s), { left: 0, top: 0, width: w, height: h });
+  const f = outfits.map(x => mk(AVT.front(x))), b = outfits.map(x => mk(AVT.back(x)));
+  r.turn = (i, deg, tf = '') => { const c = Math.cos(deg * D2R), sx = Math.sign(c || 1) * Math.max(.05, Math.abs(c));
+    f.forEach((e, j) => show(e, j === i && c >= 0)); b.forEach((e, j) => show(e, j === i && c < 0));
+    T(r, `${tf} skewY(${(Math.sin(deg * D2R) * 3).toFixed(2)}deg) scaleX(${Math.abs(sx).toFixed(3)})`); };
+  return r;
+}
+const KID = { gender: 'girl', hair: 'bob', hairColor: '#2B2A2E', skin: '#FDDCC8', blush: 'pink' };
+const fit = (top, topColor, bottom, bottomColor, shoes, shoeColor, x = {}) => ({ ...KID, top, topColor, bottom, bottomColor, shoes, shoeColor, back: 'none', acc: 'none', ...x });
+const S = n => A + 'stickers/' + n + '.png', C = n => A + 'avatars/' + n + '.png', G = n => A + 'trophies/' + n + '.png', I = n => A + 'illustrations/' + n + '.png';
+const star = (c, s = 100) => `<svg viewBox="0 0 100 100" width="${s}" height="${s}"><path d="M50 6 62 36 94 39 69 60 77 92 50 75 23 92 31 60 6 39 38 36Z" fill="${c}" stroke="${c}" stroke-width="9" stroke-linejoin="round"/></svg>`;
+
+// ================= 1+2 · wobbling 3-D title → spin → colour cards =================
+const LOOKS = [
+  fit('longtee', '#E9E9E6', 'pants', '#CFD1D3', 'sneaker', '#3A3434'),
+  fit('puff', '#F59A5E', 'skirtKnee', '#F7B9D3', 'sneaker', '#8CD9CB', { acc: 'flower' }),
+  fit('hero', '#4A6FB5', 'shorts', '#8CB6E6', 'boots', '#E5453A', { back: 'cape', backColor: '#E5453A' }),
+  fit('tee', '#F6D25A', 'shorts', '#8E6149', 'boots', '#8CCBEB', { acc: 'headband' }),
+  fit('dino', '#4FBF9F', 'harem', '#4A7FD0', 'sneaker', '#8E6149', { back: 'backpack', backColor: '#F26FAE' }),
+];
+const CARDS = [
+  [['#FF7A33', '勇敢橘'], ['#F9CBD8', '抱抱粉'], ['#9FE0DA', '刷牙薄荷']],
+  [['#A7DBE8', '早起天空'], ['#7FA3D1', '認真藍'], ['#E5322D', '加油紅']],
+  [['#A9CDF2', '雲朵藍'], ['#F8D653', '星星黃'], ['#6B4A3E', '可可棕']],
+  [['#3F8BE0', '洗澡藍'], ['#2FA36B', '青菜綠'], ['#F29BC0', '分享粉']],
+];
+const zig = (() => { const q = [], n = 26; for (let i = 0; i <= n; i++) q.push(`${i / n * 100}% ${i % 2 ? 2 : 0}%`); for (let i = 0; i <= n; i++) q.push(`${i % 2 ? 98 : 100}% ${i / n * 100}%`); for (let i = n; i >= 0; i--) q.push(`${i / n * 100}% ${i % 2 ? 98 : 100}%`); for (let i = n; i >= 0; i--) q.push(`${i % 2 ? 2 : 0}% ${i / n * 100}%`); return `polygon(${q.join(',')})`; })();
+const SPIN = [4.5, 5.15, 5.75, 6.15]; // moment each new look whips in
+scene(0, 6.55, '#FCFCFA', r => {
+  const column = el(r, { inset: 0 }), groups = CARDS.map(g => { const c = el(column, { inset: 0 });
+    c.cards = g.map(([col, name], i) => { const k = el(c, { width: 560, height: 600, left: 260 + [30, -40, 40][i], top: 150 + i * 480, background: '#F1F1EE', boxShadow: '0 10px 30px #0001' });
+      el(k, { left: 0, top: 0, width: 560, height: 490, background: col, clipPath: zig }); el(k, { left: 24, bottom: 16, fontSize: 32, lineHeight: '38px', fontWeight: 700, whiteSpace: 'nowrap' }, `集點寶貝<br>${name}`); return k; }); return c; });
+  const title = word(r, '2026', 400, 50, 110, 245, '#E4E6E8');
+  const rope = el(r, { left: 0, top: 0, width: W, height: H }, `<svg width="1080" height="1920" viewBox="0 0 1080 1920"><path fill="none" stroke="#8b8e92" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/></svg>`), rp = rope.querySelector('path');
+  const doll = Doll(r, LOOKS, 1330, { top: 330 });
+  const w1 = word(r, '動動你的', 205, 120, 1010, 210, '#DDE0E3'), w2 = word(r, '小手指', 245, 120, 1230, 270, '#D3D6DA');
+  const arrow = el(r, { left: 90, top: 1560, width: 230, height: 150 }, `<svg viewBox="0 0 230 150" width="230" height="150"><path d="M22 66h104V26l86 58-86 58v-40H22z" fill="#9EA3A8"/><path d="M14 54h104V14l86 58-86 58V90H14z" fill="#DDE0E3" stroke="#8a8f96" stroke-width="4" stroke-linejoin="round"/></svg>`);
+  const fan = el(r, { left: 540, top: 2960, width: 0, height: 0 }), blades = Array.from({ length: 45 }, (_, i) => { const b = el(fan, { left: -75, top: -1290, width: 150, height: 330, background: '#F4F4F1', transformOrigin: '75px 1290px', transform: `rotate(${i * 8}deg)`, boxShadow: '-3px 0 8px #0003', borderRadius: '6px' });
+    el(b, { left: 10, top: 70, width: 130, height: 250, background: `hsl(${i * 8},78%,58%)` }); el(b, { left: 12, top: 14, fontSize: 26, fontWeight: 700 }, 'STAR ' + String(i + 1).padStart(2, '0')); return b; });
+  return t => {
+    // letters & arrow swing on the same snappy pulse, a little late one after another
+    const gone = inn(P(t, 3.98, 4.3));
+    [[title, 0], [w1, .05], [w2, .1]].forEach(([w, d], wi) => w.forEach((e, i) => { const k = flip(t, 1, d + i * .035), s = spring(t * 1.6 - i * .05 - d + .25);
+      T(e, `translate(${k * 10 + gone * 1300 * (wi === 1 ? -1 : 1)}px,${(i % 2 ? -1 : 1) * k * 16 + [0, 20, -10, 16][i]}px) rotate(${k * (i % 2 ? 7 : -7) + gone * 60}deg) scale(${s * (1 - gone * .3)},${s}) rotateY(${gone * 260}deg)`);
+      wall(e, k * 24, 24, '#AEB3B8', '#8a8f96'); show(e, gone < 1); }));
+    const ka = flip(t, 1, .08); T(arrow, `translate(${ka * 18 - gone * 600}px,0) rotate(${20 - ka * 20}deg) scale(${spring(t * 1.6)})`); show(arrow, gone < 1);
+    // the finger line: two poses, the tip leads and the tail follows
+    const A1 = [[940, 1990], [900, 1800], [760, 1560], [600, 1400], [500, 1230], [440, 1300], [470, 1420]], B1 = [[1040, 1990], [1060, 1800], [1040, 1560], [1060, 1300], [1020, 1000], [940, 930], [880, 1080]], C1 = [[1120, 1500], [1040, 1640], [900, 1680], [700, 1690], [500, 1680], [440, 1760], [620, 1840]];
+    const turn = io(P(t, 4, 4.3)), bye = P(t, 4.75, 5.2);
+    const pts = A1.map((p, i) => { const k = flip(t, 1, .22 - i * .03) * .5 + .5; return [0, 1].map(j => lerp(lerp(p[j], B1[i][j], k), C1[i][j], turn)); });
+    let d = `M${pts[0]}`; for (let i = 0; i < pts.length - 1; i++) { const a = pts[i - 1] || pts[i], b = pts[i], c = pts[i + 1], e = pts[i + 2] || c; d += `C${b[0] + (c[0] - a[0]) / 6},${b[1] + (c[1] - a[1]) / 6} ${c[0] - (e[0] - b[0]) / 6},${c[1] - (e[1] - b[1]) / 6} ${c}`; }
+    rp.setAttribute('d', d); rope.style.opacity = out(P(t, 0, .2)) * (1 - bye);
+    // looks: one full turn each, clothes swap while her back is to us
+    let pos = 0, vel = 0; SPIN.forEach(s => { const k = P(t, s - .17, s + .17); pos += io(k); vel += (io(P(t + .01, s - .17, s + .17)) - io(P(t - .01, s - .17, s + .17))) / .02; });
+    const first = io(P(t, 4, 4.28)) * 180, deg = pos < 1 ? first + pos * 180 : pos * 360;
+    const idx = Math.floor(pos + (pos < 1 ? 0 : .5)) , look = pos < 1 ? (pos > .55 ? 1 : 0) : idx;
+    const sway = flip(t, 1) * 1.2 * (1 - P(t, 3.9, 4.1)); const mono = t < 4.45;
+    doll.turn(look, deg, `rotate(${sway + Math.sin(t * 9) * .5}deg) scale(1,${1 + .012 * Math.sin(t * 12.56)})`); doll.style.filter = mono ? 'saturate(.55)' : '';
+    groups.forEach((g, i) => { const y = (i + 1 - pos) * 1900; show(g, t > 4.2 && Math.abs(y) < 1950); T(g, `translateY(${-y}px)`);
+      const since = t - SPIN[i] - .05; g.cards.forEach((c, j) => T(c, `rotate(${[[38, 14], [-9, -18], [20, -26]][j][i % 2] * (.55 + .45 * spring(since * 1.3 - j * .03)) + Math.sin(t * 7 + j * 2) * 2.5}deg)`)); });
+    const b = clamp(vel * 9, 0, 60); column.style.filter = b > 1 ? 'url(#vb)' : ''; document.getElementById('vbg').setAttribute('stdDeviation', `0 ${b}`);
+    T(fan, `translateY(${(1 - back(P(t, 4.1, 4.45))) * 420}px) rotate(${-26 - pos * 118 - t * 2}deg)`); show(fan, t > 4.1);
+    fan.style.filter = `saturate(${P(t, 4.35, 4.6)})` + (vel > 2 ? ` blur(${clamp(vel * .8, 0, 6)}px)` : '');
+  };
+});
+
+// ================= 3 · round avatar opens into a chat, spins, zooms, closes =================
+scene(6.55, 8.7, '#FCFCFA', r => {
+  const disc = el(r, { inset: 0, background: '#DCEBFB' }), white = el(disc, { inset: 0, background: '#FCFDFF' });
+  const doll = Doll(disc, [fit('uniform', '#4A6FB5', 'skirtA', '#2B2F45', 'flats', '#2B2F45'), fit('chef', '#FFFDF8', 'skirtA', '#E5453A', 'flats', '#3A3434', { acc: 'catears' }), fit('space', '#FFFDF8', 'pants', '#D9DDE3', 'boots', '#F59A5E')], 1330, { top: 260, transformOrigin: '50% 26%' });
+  const bits = Array.from({ length: 16 }, (_, i) => el(r, { left: 530, top: 800 }, star(['#FBC444', '#F26FAE', '#4A7FD0', '#12C26B'][i % 4], 30 + i % 3 * 16)));
+  const ui = el(r, { inset: 0 });
+  const head = el(ui, { left: 0, top: 0, width: W, height: 190, background: '#fffffff0' }); el(head, { left: 40, top: 66, fontSize: 70, lineHeight: '70px' }, '‹'); img(head, I('logo'), { left: 110, top: 52, width: 105, height: 105 }); el(head, { left: 240, top: 58, fontSize: 40, whiteSpace: 'nowrap' }, '小星星'); el(head, { left: 240, top: 112, fontSize: 27, fontWeight: 500, color: '#8b919a', whiteSpace: 'nowrap' }, '今天也想幫你蓋章'); el(head, { right: 48, top: 66, fontSize: 52 }, '⋯');
+  const foot = el(ui, { left: 0, bottom: 0, width: W, height: 260, background: 'linear-gradient(#fff0,#fff 30%)' }); ['蓋章', '換衣服', '貼紙', '寶物盒'].forEach((s, i) => { const c = el(foot, { left: 34 + i * 258, top: 44, width: 236 }, s); c.className = 'chip'; });
+  const bar = el(foot, { left: 34, top: 146, width: 1012, height: 86, borderRadius: '30px', background: '#F1F3F6', fontSize: 32, fontWeight: 500, color: '#9aa1ab', padding: '20px 36px' }, '今天做了什麼很棒的事？');
+  const name = el(r, { left: 0, width: W, textAlign: 'center', fontSize: 120, top: 1290 }, '小星星');
+  return t => {
+    const open = io(P(t, 6.75, 7.0)), shut = io(P(t, 8.32, 8.56)), o = open * (1 - shut);
+    const pop = spring((t - 6.52) * 1.8) * (1 + .12 * P(t, 6.6, 6.8) * (1 - open));
+    disc.style.clipPath = `circle(${lerp(350 * pop, 1250, o)}px at 540px ${lerp(820, 900, o)}px)`; white.style.opacity = o;
+    const z = io(P(t, 7.3, 7.55)) * (1 - io(P(t, 7.82, 8.06))), zoom = lerp(lerp(1.02, 1, o), 2.25, z);
+    const deg = open * 360 + io(P(t, 7.3, 7.58)) * 360 + io(P(t, 7.8, 8.1)) * 360 + shut * 360;
+    const look = t < 6.88 ? 0 : t < 7.95 ? 1 : t < 8.44 ? 2 : 0;
+    doll.turn(look, deg, `translateY(${lerp(lerp(215, 0, o), 260, z)}px) scale(${zoom}) rotate(${(1 - o) * Math.sin(t * 8) * 4 + z * 2 * Math.sin(t * 7)}deg)`);
+    bits.forEach((b, i) => { const s = t < 7.9 ? t - 6.93 : t - 8.0, k = clamp(s / .5), a = i * 2.4; show(b, k > 0 && k < 1); T(b, `translate(${Math.cos(a) * out(k) * (330 + i * 12)}px,${Math.sin(a) * out(k) * (480 + i * 14) + k * k * 90}px) rotate(${k * 300 * (i % 2 ? 1 : -1)}deg)`); b.style.opacity = 1 - inn(k); });
+    T(head, `translateY(${(o - 1) * 200}px)`); T(foot, `translateY(${(1 - o) * 270}px)`);
+    name.style.opacity = 1 - clamp(o * 4); T(name, `scale(${pop * (1 + o)})`);
+  };
+});
+
+// ================= 4 · instant camera: prints flip out and pile up =================
+const SNAP = [8.72, 9.3, 9.9, 10.42];
+scene(8.7, 10.95, '#FCFCFA', r => {
+  const shot = (bg, things, cap) => { const c = el(r, { left: 180, top: 250, width: 720, height: 1130, transformOrigin: '50% 50%' }), f = el(c, { inset: 0, background: 'linear-gradient(160deg,#F7F8FA,#E3E6EC)', borderRadius: '16px', boxShadow: '0 16px 44px #0003' });
+    const ph = el(f, { left: 50, top: 92, width: 620, height: 830, background: bg, overflow: 'hidden' }); things(ph); el(ph, { inset: 0, background: 'radial-gradient(circle at 50% 42%,#fff5,#fff0 42%,#0a0a2244 100%)' });
+    el(f, { left: 0, width: 720, top: 962, textAlign: 'center', fontSize: 64, fontWeight: 700, color: '#4a4f58' }, cap); c.rev = el(c, { inset: 0, background: '#24262b', borderRadius: '16px', border: '18px solid #E3E6EC' }); return c; };
+  const kid = (ph, look, x, y, h, rot) => img(ph, uri(AVT.front(look)), { left: x, top: y, height: h, transform: `rotate(${rot}deg)` });
+  const ps = [
+    shot('linear-gradient(#26344F,#5A4A78)', p => { kid(p, LOOKS[2], -60, 130, 1100, -6); img(p, I('logo'), { left: 290, top: 300, width: 400 }); }, '第一次自己刷牙'),
+    shot('linear-gradient(#7A3E58,#E58B6B)', p => { kid(p, LOOKS[1], 120, 90, 1180, 5); img(p, S('B43'), { left: -40, top: 430, width: 330 }); img(p, G('D12'), { left: 400, top: 540, width: 260 }); }, '吃完一整碗青菜'),
+    shot('linear-gradient(#1F5A52,#7FC8A0)', p => { kid(p, LOOKS[4], -80, 60, 1260, 8); img(p, I('welcome'), { left: 270, top: 330, width: 430 }); }, '玩具全部收好了'),
+    shot('linear-gradient(#22306B,#E1729E)', p => { kid(p, LOOKS[3], 170, 170, 1040, -7); kid(p, LOOKS[1], -140, 120, 1100, 6); img(p, S('B48'), { left: 110, top: -60, width: 400 }); }, '和朋友一起分享')];
+  const cam = el(r, { left: 0, top: 1590, width: W, height: 400 });
+  el(cam, { left: 20, top: 0, width: 1040, height: 420, borderRadius: '46px 46px 0 0', background: 'linear-gradient(#fff,#C4C9CF 22%,#EEF0F2 40%,#A9AFB6)', boxShadow: '0 -4px 30px #0002' }); el(cam, { left: 130, top: 22, width: 820, height: 26, borderRadius: '13px', background: '#22252b' });
+  el(cam, { left: 70, top: 92, width: 940, height: 330, borderRadius: '26px', background: 'radial-gradient(#E85C97 1.5px,#0000 2.5px) 0 0/14px 14px,linear-gradient(90deg,#C93F79,#F26FAE 30%,#F26FAE 70%,#B83469)', boxShadow: 'inset 0 10px 20px #0004' }); el(cam, { left: 480, top: 150 }, star('#FBC444', 120)); el(cam, { left: -30, top: 130, width: 190, height: 190, borderRadius: '50%', background: 'radial-gradient(circle at 40% 30%,#fff,#AEB4BB 60%,#70767e)' });
+  return t => {
+    const n = SNAP.filter(s => t >= s).length;
+    ps.forEach((c, i) => { const s = t - SNAP[i]; show(c, s >= 0); if (s < 0) return; const k = P(s, 0, .36), deg = (1 - back(k)) * -270; const dep = ps.reduce((m, _, j) => j > i ? m + out(P(t, SNAP[j] + .1, SNAP[j] + .42)) : m, 0), sd = i % 2 ? 1 : -1;
+      const cs = Math.cos(deg * D2R); show(c.rev, cs < 0); c.style.zIndex = i;
+      T(c, `translate(${sd * dep * 34}px,${-dep * 34 + (1 - out(k)) * 60}px) rotate(${sd * dep * 2.4 + Math.sin(t * 5 + i) * .5}deg) perspective(2400px) rotateY(${deg}deg)`); });
+    const kick = n ? Math.exp(-(t - SNAP[n - 1]) * 14) : 0; T(cam, `translateY(${kick * 34 + (1 - out(P(t, 8.66, 8.8))) * 300}px)`); cam.style.zIndex = 9;
+  };
+});
+
+// ================= 5 · phone: swipe through faces =================
+const SWIPE = [[11.18, 1], [11.62, -1], [12.08, 1], [12.56, -1]];
+scene(10.95, 13.07, '#E9EBEE', r => {
+  const wallp = el(r, { inset: '-80px', background: 'linear-gradient(#9da3ab 5px,#0000 5px) 0 0/216px 216px,linear-gradient(90deg,#9da3ab 5px,#0000 5px) 0 0/216px 216px,linear-gradient(135deg,#F4F5F7,#DDE0E5)' });
+  const ph = el(r, { left: 130, top: 110, width: 820, height: 1700, borderRadius: '130px', background: 'linear-gradient(90deg,#fff,#CDD2D9 4%,#eef0f3 50%,#CDD2D9 96%,#fff)', boxShadow: '0 40px 80px #0004,inset 0 0 0 5px #fff' });
+  el(ph, { inset: '24px', borderRadius: '108px', background: '#15171B' }); const scr = el(ph, { inset: '40px', borderRadius: '94px', background: '#fff', overflow: 'hidden' });
+  el(scr, { left: 250, top: 26, width: 240, height: 66, borderRadius: '33px', background: '#15171B' }); el(scr, { left: 70, top: 30, fontSize: 36, fontWeight: 700 }, '20:26'); el(scr, { left: 46, top: 126 }, star('#FBC444', 62)); el(scr, { left: 122, top: 122, fontSize: 50, whiteSpace: 'nowrap' }, '集點寶貝');
+  const face = x => ({ ...KID, top: 'tee', topColor: '#F7B9D3', bottom: 'pants', ...x });
+  const data = [['好奇的我', '#FFD9C7', face({ hair: 'bob', blush: 'stars', mouth: 'grin' })], ['勇敢的我', '#F7C9DC', face({ hair: 'twintails', hairColor: '#8E6149', acc: 'crown', mouth: 'grin', topColor: '#E5453A' })], ['搞笑的我', '#CDE6F7', face({ hair: 'bear', hairColor: '#8E6149', glasses: 'star', mouth: 'tongue', topColor: '#FBC444' })], ['睡飽的我', '#DDD2F3', face({ hair: 'curlyshort', hairColor: '#5A3B2C', eyes: 'sleepy', mouth: 'cat', blush: 'hearts', topColor: '#9B7BD0' })], ['超棒的我', '#CFF0DE', face({ hair: 'ponytail', hairColor: '#E6C27C', eyes: 'smile', mouth: 'grin', acc: 'flower', topColor: '#12C26B' })]];
+  const cards = data.map(([n, bg, p], i) => { const c = el(scr, { left: 40, top: 220, width: 660, height: 960, borderRadius: '44px', background: bg, overflow: 'hidden', zIndex: 9 - i, boxShadow: '0 10px 30px #0002' }); c.face = img(c, uri(AVT.front(p, '0 0 200 290')), { left: -40, top: 24, width: 740 });
+    el(c, { inset: 'auto 0 0 0', height: 260, background: 'linear-gradient(#0000,#0008)' }); el(c, { left: 40, bottom: 92, fontSize: 64, color: '#fff', whiteSpace: 'nowrap' }, n); el(c, { left: 40, bottom: 38, fontSize: 36, fontWeight: 700, color: '#fff', whiteSpace: 'nowrap' }, `★ 集了 ${[12, 24, 30, 36, 42][i]} 個章`); return c; });
+  const btn = (x, s, col) => el(scr, { left: x, top: 1240, width: 170, height: 170, borderRadius: '50%', background: '#fff', boxShadow: '0 12px 34px #0003', fontSize: 92, lineHeight: '164px', textAlign: 'center', color: col, zIndex: 20 }, s);
+  const no = btn(160, '✕', '#2E3238'), yes = btn(410, '♥', '#F2458D'); ['●', '▦', '★', '◆', '☻'].forEach((s, i) => el(scr, { left: 66 + i * 134, top: 1466, width: 70, textAlign: 'center', fontSize: 50, color: i === 2 ? '#FBC444' : '#2E3238' }, s)); el(scr, { left: 240, bottom: 20, width: 260, height: 10, borderRadius: '5px', background: '#15171B' });
+  return t => {
+    let tilt = 0, n = 0; const ks = SWIPE.map(([s, d]) => { const k = P(t, s, s + .26); tilt += d * Math.sin(k * Math.PI) * 2.6; n += io(k); return inn(clamp(k * 1.05)) * .35 + io(k) * .65; });
+    cards.forEach((c, i) => { const k = i < 4 ? ks[i] : 0, d = i < 4 ? SWIPE[i][1] : 1, near = clamp(1 - (i - n)); T(c, `translate(${d * k * 900}px,${k * 40}px) rotate(${d * k * 17}deg) scale(${lerp(.93, 1, near)})`); show(c, k < 1 && i - n < 2); T(c.face, `rotate(${Math.sin(t * 6 + i) * 1.6}deg) scale(${1.02 + .02 * Math.sin(t * 9)})`); });
+    const act = d => SWIPE.reduce((m, [s, q]) => q === d ? Math.max(m, Math.sin(P(t, s - .06, s + .24) * Math.PI)) : m, 0); T(no, `scale(${1 + act(-1) * .28})`); T(yes, `scale(${1 + act(1) * .28})`);
+    const inK = spring((t - 10.9) * 1.7); T(ph, `translate(${-tilt * 5}px,${(1 - inK) * 160}px) rotate(${tilt}deg)`); T(wallp, `translate(${tilt * 6}px,0) scale(1.03)`);
+  };
+});
+
+// ================= 6 · capsule slot machine =================
+const PULL = [[13.07, 13.48], [13.72, 14.02], [14.24, 14.55], [14.78, 15.02]];
+const SETS = [
+  [fit('puff', '#F26FAE', 'dots', '#FFD3E2', 'flats', '#F26FAE', { acc: 'bow' }), 'SR', '#F2458D', S('B54')],
+  [fit('longtee', '#9AA0A8', 'pants', '#5A6068', 'sneaker', '#3A3434', { glasses: 'round' }), 'N', '#9AA0A8', C('C13')],
+  [fit('stripe', '#FFFDF8', 'overalls', '#E5453A', 'sneaker', '#FFFDF8', { acc: 'crown', back: 'wings' }), 'SSR', '#F0A400', I('logo')],
+  [fit('dino', '#79C267', 'harem', '#8E6149', 'boots', '#8E6149', { acc: 'dino' }), 'R', '#3FA564', G('D14')],
+  [fit('racer', '#E5453A', 'pants', '#3A3434', 'sneaker', '#FFFDF8', { glasses: 'sun' }), '', '', G('D03')], [fit('space', '#FFFDF8', 'shorts', '#8CCBEB', 'boots', '#4A7FD0', { hair: 'bun' }), '', '', C('C09')], [fit('crop', '#4FBF9F', 'tiered', '#F6D25A', 'sandals', '#F59A5E', { acc: 'flower' }), '', '', S('B52')], [fit('police' in {} ? '' : 'uniform', '#4A6FB5', 'pants', '#2B2F45', 'boots', '#2B2F45', { acc: 'police' }), '', '', C('C16')]];
+scene(13.07, 15.3, 'linear-gradient(#F0F1F3,#D9DCE0)', r => {
+  const metal = 'linear-gradient(#fff,#8d939b 12%,#E9ECEF 50%,#7d838b 90%,#cfd3d8)';
+  const box = el(r, { left: 30, top: 150, width: 1020, height: 250, borderRadius: '54px', background: metal, boxShadow: '0 14px 30px #0003' }), wd = el(box, { left: 24, top: 24, width: 972, height: 202, borderRadius: '32px', background: '#fff', overflow: 'hidden' });
+  const N = SETS.length, CH = 202, thumbs = s => [uri(AVT.clothes(s[0], '12 158 174 100')), uri(AVT.clothes(s[0], '40 232 120 80')), uri(AVT.clothes(s[0], '40 284 118 54')), s[3]];
+  const reels = [0, 1, 2, 3].map(j => { const c = el(wd, { left: j * 243, top: 0, width: 243, height: CH, overflow: 'hidden', borderRight: '8px solid #aab0b8' }), strip = el(c, { left: 0, top: 0, width: 235 }); for (let i = 0; i < N * 2; i++) img(strip, thumbs(SETS[i % N])[j], { left: 14, top: i * CH + 14, width: 207, height: 174, objectFit: 'contain' }); return strip; });
+  el(wd, { inset: 0, background: 'linear-gradient(#0006,#0000 28%,#fff4 50%,#0000 72%,#0006)' });
+  const win = el(r, { left: 30, top: 420, width: 1020, height: 1290, borderRadius: '44px', background: 'linear-gradient(#fff,#F7F8FA)', boxShadow: '0 0 0 10px #C9CED4,0 0 0 16px #fff,0 20px 40px #0002' });
+  const rays = el(win, { inset: 0, borderRadius: '44px', overflow: 'hidden' }), rr = el(rays, { left: -490, top: -355, width: 2000, height: 2000, background: 'repeating-conic-gradient(#FFE9A8 0 10deg,#FFF8DF 10deg 20deg)' });
+  const doll = Doll(r, SETS.map(s => s[0]), 1130, { top: 510, left: 540 - 1130 * 100 / 344 - 40 });
+  const pets = SETS.map(s => img(r, s[3], { left: 60, top: 1180, width: 250, height: 250, objectFit: 'contain' }));
+  const ranks = SETS.map(s => el(r, { right: 110, top: 450, fontSize: 180, lineHeight: '200px', fontStyle: 'italic', color: s[2] || '#000', webkitTextStroke: '12px #fff', paintOrder: 'stroke fill' }, s[1]));
+  const arm = el(r, { left: 1010, top: 1690, width: 0, height: 0 }); el(arm, { left: 0, top: -24, width: 620, height: 48, background: metal, borderRadius: '24px', transform: 'scaleX(-1)', transformOrigin: '0 50%' }); el(arm, { left: -760, top: -120, width: 240, height: 240, borderRadius: '50%', background: '#aaa' }).className = 'ball';
+  const ball = el(r, { width: 240, height: 240, borderRadius: '50%', background: 'radial-gradient(circle at 36% 28%,#fff 4%,#DDE1E6 22%,#8d949d 58%,#4f555d 82%,#aab0b8)', boxShadow: '0 20px 34px #0004' }); arm.querySelector('.ball').remove();
+  el(r, { left: 890, top: 1570, width: 240, height: 240, borderRadius: '50%', background: 'radial-gradient(circle,#F7F8F9 20%,#8d949d 24%,#E4E7EA 50%,#7d838b 70%)', boxShadow: '0 10px 24px #0003' });
+  return t => {
+    let cur = PULL.findIndex(([, b]) => t < b); if (cur < 0) cur = 4; const spin = cur < 4 && t >= PULL[cur][0], [s0, s1] = PULL[Math.min(cur, 3)], k = P(t, s0, s1);
+    const done = spin ? -1 : cur - 1, since = done >= 0 ? t - PULL[done][1] : 9;
+    reels.forEach((s, j) => { const kk = spin ? clamp(k * (1.25 - j * .07)) : 1, from = spin ? (cur + N - 1) % N : done, go = spin ? N + 1 : 0; const pos = spin ? from + back(kk) * go : done; T(s, `translateY(${-(((pos % N) + N) % N) * CH}px)`); });
+    const look = spin ? [4, 5, 6, 7, 2, 4, 1, 6, 5, 3][Math.floor((t - 13) / .07) % 10] : done;
+    doll.turn(look, 0, `translateY(${spin ? -Math.abs(Math.sin(t * 22)) * 26 : 0}px) rotate(${Math.sin(t * (spin ? 20 : 8)) * 2.5}deg) scale(${spin ? 1 : 1 + .07 * Math.exp(-since * 9) * Math.cos(since * 24)},${spin ? 1 : 1 - .07 * Math.exp(-since * 9) * Math.cos(since * 24)})`);
+    pets.forEach((p, i) => { show(p, i === look); const right = i % 2; T(p, `translate(${right ? 690 : 0}px,${Math.sin(t * 7) * 22 - (right ? 330 : 0)}px) rotate(${Math.sin(t * 9) * 9}deg)`); });
+    ranks.forEach((e, i) => { show(e, i === done); wall(e, -12, 14, '#3A3F47', '#3A3F47', 10); T(e, `scale(${Math.max(0, 1 + 1.2 * Math.exp(-since * 16))}) rotate(-5deg)`); });
+    show(rays, done === 2); T(rr, `rotate(${t * 60}deg)`);
+    // lever alternates between down and up, one throw per spin
+    let a = 182; PULL.forEach(([s], i) => { const q = io(P(t, s - .02, s + .26)); a = lerp(a, i % 2 ? 182 : 268, q); });
+    T(arm, `rotate(${a - 180}deg)`); css(ball, { left: 1010 + Math.cos(a * D2R) * 640 - 120, top: 1690 + Math.sin(a * D2R) * 640 - 120 });
+  };
+});
+
+// ================= 7 · rotating bottle, everything orbits it =================
+const BOT = 'M215 0h130q18 0 18 18v84q0 14-12 20 4 110 62 210 47 82 47 190v640q0 60-26 92-18 26-46 26-30 0-40-16-12-16-28-16t-28 16q-10 16-32 16h-40q-22 0-32-16-12-16-28-16t-28 16q-10 16-40 16-28 0-46-26-26-32-26-92V522q0-108 47-190 58-100 62-210-12-6-12-20V18q0-18 18-18z';
+scene(15.3, 17.47, '#12B866', r => {
+  el(r, { left: -40, width: 1160, top: 760, textAlign: 'center', fontSize: 470, lineHeight: '470px', color: '#0C8E4D', fontStyle: 'italic', letterSpacing: '-10px' }, 'STAR');
+  const bt = el(r, { left: 260, top: 130, width: 560, height: 1680 }, `<svg viewBox="0 0 560 1300" preserveAspectRatio="none" width="560" height="1680"><defs><linearGradient id="gl"><stop offset="0" stop-color="#0A7B45"/><stop offset=".16" stop-color="#7BE3A6"/><stop offset=".3" stop-color="#22B96B"/><stop offset=".72" stop-color="#1CAF63"/><stop offset=".88" stop-color="#A5F2C5"/><stop offset="1" stop-color="#0A7B45"/></linearGradient><clipPath id="bc"><path d="${BOT}"/></clipPath><clipPath id="wc"><rect x="0" y="-10" width="560" height="1320"/></clipPath></defs>
+    <g clip-path="url(#bc)"><rect width="560" height="1300" fill="url(#gl)"/><rect width="560" height="104" fill="#0E9A55"/><g id="lab"><rect y="560" width="560" height="300" fill="#FFD84D"/><rect y="560" width="560" height="16" fill="#fff"/><rect y="844" width="560" height="16" fill="#fff"/><g id="stars"></g></g><g fill="#fff" opacity=".55"><circle cx="160" cy="470" r="9"/><circle cx="330" cy="500" r="6"/><circle cx="250" cy="940" r="10"/><circle cx="380" cy="1010" r="7"/><circle cx="170" cy="1060" r="8"/></g></g>
+    <g clip-path="url(#wc)"><path d="${BOT}" fill="#fff"/></g></svg>`);
+  const wc = bt.querySelector('#wc rect'), st = bt.querySelector('#stars');
+  const acts = [
+    ['集點加油', fit('tee', '#FFF3B0', 'shorts', '#FFFDF8', 'sneaker', '#79C267', { glasses: 'sun', mouth: 'grin' }), [S('B01'), G('D10'), G('D08'), S('B03'), S('B52')]],
+    ['天天蓋章', fit('cartee', '#FFFDF8', 'skirtA', '#1E8A55', 'sneaker', '#12C26B', { acc: 'bow' }), [G('D06'), S('B04'), G('D11'), S('B08'), G('D05')]],
+    ['好棒好棒', fit('crop', '#F6D25A', 'shorts', '#1E8A55', 'sandals', '#FFFDF8', { acc: 'headband', mouth: 'grin' }), [S('B53'), S('B49'), G('D15'), S('B50'), S('B02')]],
+    ['一起長大', fit('off', '#FFFDF8', 'skirtKnee', '#F7B9D3', 'barefoot', '#fff', { acc: 'flower', eyes: 'smile' }), [G('D14'), C('C14'), G('D01'), S('B09'), C('C11')]]];
+  const SP = [[-350, -260, 190, 170], [380, -180, 210, 120], [-390, 130, 190, 210], [390, 270, 200, 200], [-340, 620, 240, 130]];
+  const gs = acts.map(([w, look, things]) => { const g = el(r, { inset: 0 }); g.d = img(g, uri(AVT.front(look)), { left: 540 - 320, top: 480, width: 640, height: 1100 }); g.i = things.map((s, i) => img(g, s, { left: 540 - SP[i][2] / 2, top: 920 + SP[i][1] - SP[i][2] / 2, width: SP[i][2], height: SP[i][2], objectFit: 'contain' })); g.w = word(g, w, 200, 0, 150, 220, '#fff'); g.w.forEach(e => css(e, { left: 430, webkitTextStroke: '0' })); return g; });
+  const TURN = [15.42, 15.95, 16.5, 17.0];
+  return t => {
+    let pos = 0; TURN.forEach((s, i) => { pos += io(P(t, s - .2, s + .2)); }); const act = Math.min(3, Math.max(0, Math.round(pos) - 1)), th = pos * 360 + Math.sin(t * 5) * 5, c = Math.cos(th * D2R), m = ((th % 360) + 360) % 360;
+    // white half faces us at 0°; its edge sweeps across as the bottle turns
+    const x0 = m < 180 ? 0 : 280 - c * 290, x1 = m < 180 ? 280 + c * 290 : 560; wc.setAttribute('x', Math.min(x0, x1)); wc.setAttribute('width', Math.max(0, x1 - x0));
+    let s = ''; for (let i = 0; i < 6; i++) { const a = (i * 60 + 30 + th) * D2R, z = Math.cos(a); if (z > 0) s += `<g transform="translate(${280 + Math.sin(a) * 270} 710) scale(${z * 1.5} 1.15) translate(-50 -50)"><path d="M50 6 62 36 94 39 69 60 77 92 50 75 23 92 31 60 6 39 38 36Z" fill="#F2458D"/></g>`; } st.innerHTML = s;
+    const orbit = (e, x, z0, extra, rot = 0) => { const a = th * D2R, X = x * Math.cos(a) + z0 * Math.sin(a), Z = z0 * Math.cos(a) - x * Math.sin(a), q = 1900 / (1900 - Z); e.style.zIndex = Math.round(Z + 1000); e.style.opacity = c > -.25 ? 1 : 0; T(e, `translate(${X * q}px,${extra}px) scale(${q * Math.max(.08, Math.abs(c)) },${q}) rotate(${rot}deg)`); };
+    gs.forEach((g, gi) => { show(g, gi === act && pos > .2); if (gi !== act) return; const hop = Math.sin(t * 6) * 14;
+      orbit(g.d, 0, 300, hop, Math.sin(t * 5) * 4 + (gi % 2 ? 5 : -5)); g.i.forEach((e, i) => orbit(e, SP[i][0], SP[i][3] + 90, Math.sin(t * 5 + i * 1.7) * 26, Math.sin(t * 4 + i * 2) * 14));
+      g.w.forEach((e, i) => { orbit(e, (i - 1.5) * 225, 190, [10, 70, 20, 80][i] + Math.sin(t * 7 + i) * 9, [-9, 8, -6, 9][i]); wall(e, 16 * Math.sin(th * D2R) - 14, 16, '#9FA6AD', '#6c737b'); }); });
+  };
+});
+
+// ================= 8 · boarding passes, dealt away one by one =================
+const DEAL = [17.72, 18.25, 18.75, 19.22];
+scene(17.47, 19.63, '#FCFCFA', r => {
+  const V = (p, s, x, y, sz, o = {}) => el(p, { left: x, top: y, fontSize: sz, lineHeight: sz * 1.1 + 'px', whiteSpace: 'nowrap', transformOrigin: '0 0', transform: 'rotate(90deg)', fontWeight: 700, ...o }, s);
+  const places = [['BRUSH', '刷牙島', '#F7C6D4', '#E0558C', fit('tee', '#F7B9D3', 'skirtKnee', '#F59A9A', 'sandals', '#8E6149', { acc: 'flower' })], ['BOOKS', '書香城', '#A9C8F5', '#E5453A', fit('longtee', '#6E93DB', 'overalls', '#4A6FB5', 'flats', '#E5453A', { glasses: 'round' })], ['TIDY', '整理村', '#DCD3BF', '#8E6149', fit('vest', '#C9B58C', 'harem', '#9C8F6A', 'boots', '#6B4A3E', { acc: 'conductor' })], ['SLEEP', '早睡港', '#9BD4F2', '#2B2F45', fit('uniform', '#F4F4F1', 'skirtA', '#2B2F45', 'flats', '#2B2F45')]];
+  const last = Doll(r, [fit('coat', '#E5453A', 'pants', '#5C86C4', 'boots', '#8E6149', { acc: 'headband', mouth: 'grin' })], 1220, { top: 420 });
+  const cs = places.map(([en, zh, edge, ink, look], i) => { const c = el(r, { left: 90, top: -60, width: 900, height: 2040, borderRadius: '44px', background: '#FAFAF7', boxShadow: '0 20px 60px #0004', overflow: 'hidden', zIndex: 10 - i });
+    el(c, { right: 0, top: 0, width: 150, height: 2040, background: edge }); V(c, '✈ 集點寶貝航空', 865, 430, 84, { color: ink, fontWeight: 900 }); V(c, 'BOARDING PASS', 850, 90, 36, { color: ink }); V(c, 'BOARDING PASS', 850, 1640, 36, { color: ink });
+    el(c, { left: 30, top: 130, fontSize: 205, lineHeight: '250px', color: '#DBDDDD', letterSpacing: '-6px' }, en); el(c, { left: 30, top: 380, fontSize: 222, lineHeight: '240px', color: '#DBDDDD', whiteSpace: 'nowrap' }, zh);
+    el(c, { left: 0, top: 372, width: 750, borderTop: '5px dashed #c4c7ca' });
+    [['乘客　小星星', 700, 400], ['登機門　42', 640, 860], ['座位　12A', 700, 1160], ['從　家裡', 220, 1060], ['到　' + zh, 220, 1400], ['請準備好微笑登機', 80, 640]].forEach(([s, x, y]) => V(c, s, x, y, 40, { color: '#4a4f58' }));
+    el(c, { left: 70, top: 1800, width: 560, height: 110, background: 'repeating-linear-gradient(90deg,#222 0 6px,#0000 6px 12px,#222 12px 15px,#0000 15px 26px,#222 26px 38px,#0000 38px 44px)' }); c.d = Doll(c, [look], 1150, { left: 50, top: 560 }); return c; });
+  const walk = (d, t) => { const s = Math.sin(t * 15); d.turn(0, 0, `translateY(${-Math.abs(s) * 30}px) rotate(${s * 4.5}deg)`); };
+  return t => { const top = DEAL.filter(s => t >= s + .3).length;
+    cs.forEach((c, i) => { const k = P(t, DEAL[i] - .04, DEAL[i] + .28), q = inn(k) * .5 + k * k * .5, up = i % 2 ? 1 : -1; show(c, k < 1 && i <= top + 1); const lift = Math.sin(clamp(k * 3) * Math.PI / 2); T(c, `translate(${up * q * 110}px,${up * q * 2250}px) rotate(${-q * 16}deg) scale(${1.09 - lift * .1})`); walk(c.d, t); });
+    walk(last, t); show(last, t > DEAL[3] - .1);
+  };
+});
+
+// ================= 9 · wide-angle finale: the camera whips between close-ups =================
+scene(19.63, 21.05, '#FCFCFA', r => {
+  const world = el(r, { left: 0, top: 0, width: 0, height: 0 }), cat = { acc: 'catears' };
+  const close = (look, x, y, rot, s) => { const w = el(world, { left: x, top: y, width: 0, height: 0, transform: `rotate(${rot}deg) scale(${s})`, perspective: '900px' }); return img(w, uri(AVT.front(look)), { left: -600, top: -640, width: 1200, height: 2064, transformOrigin: '50% 30%', transform: 'rotateX(-44deg)' }); };
+  const a = close(fit('uniform', '#2B2F45', 'skirtA', '#2B2F45', 'flats', '#2B2F45', { ...cat, mouth: 'cat' }), 540, 900, 0, 1);
+  const b = close(fit('hero', '#F26FAE', 'shorts', '#2B2F45', 'sneaker', '#FFFDF8', { ...cat, mouth: 'grin', back: 'cape', backColor: '#FBC444' }), 2040, 1000, -32, .86);
+  const c = close(fit('uniform', '#2B2F45', 'skirtA', '#2B2F45', 'flats', '#2B2F45', { ...cat, eyes: 'smile', mouth: 'grin', blush: 'hearts' }), 3540, 1060, 7, 1.12);
+  const src = [I('logo'), C('C15'), S('B06'), G('D01'), C('C16'), S('B08'), I('welcome'), S('B07'), C('C14'), G('D14'), S('B04'), C('C06'), S('B09'), S('B05'), G('D04'), G('D16')];
+  const pos = [[40, 250], [1010, 420], [120, 1500], [960, 1560], [1620, 330], [2480, 420], [1580, 1560], [2500, 1540], [3040, 330], [4000, 380], [3060, 1560], [4030, 1540], [1290, 900], [1330, 1300], [2790, 860], [2760, 1230]];
+  const fl = pos.map(([x, y], i) => img(world, src[i], { left: x - 150, top: y - 150, width: 300, height: 300, objectFit: 'contain' }));
+  const end = el(r, { left: 0, top: 1560, width: W, textAlign: 'center', fontSize: 150, color: '#fff', webkitTextStroke: '0' }); const ew = word(r, '明年見', 230, 180, 1560, 240, '#fff');
+  return t => {
+    const p1 = io(P(t, 19.9, 20.1)), p2 = io(P(t, 20.38, 20.58)), camx = (p1 + p2) * 1500, v = Math.sin(p1 * Math.PI) + Math.sin(p2 * Math.PI);
+    const z = 1 + .35 * (1 - out(P(t, 19.63, 19.85))) - .2 * v + .05 * P(t, 20.58, 21.05); T(world, `translate(540px,960px) scale(${z}) rotate(${Math.sin(t * 5) * 1.5 + v * -9}deg) translate(${-540 - camx}px,-960px)`);
+    [a, b, c].forEach((e, i) => T(e, `rotateX(${-44 + Math.sin(t * 7 + i) * 5}deg) rotateZ(${Math.sin(t * 6 + i) * 3}deg)`));
+    fl.forEach((e, i) => T(e, `translate(${Math.sin(t * 4 + i * 2) * 40}px,${Math.cos(t * 5 + i) * 46}px) rotate(${Math.sin(t * 5 + i * 1.3) * 24}deg)`));
+    ew.forEach((e, i) => { const s = spring((t - 20.56 - i * .05) * 1.5); show(e, t > 20.56 + i * .05); wall(e, flip(t, .8) * 10, 20, '#F2458D', '#A81F5C'); T(e, `scale(${s}) rotate(${[-7, 4, -3][i]}deg)`); css(e, { zIndex: 9, webkitTextStroke: '10px #A81F5C' }); });
+  };
+});
+
+window.seek = t => { for (const s of scenes) { const on = t >= s.a && t < s.b; show(s.r, on); if (on) s.f(t); } };
+// have every picture and glyph decoded before the first frame
+scenes.forEach(s => show(s.r, true));
+await Promise.all([...document.images].map(i => i.decode().catch(() => { throw new Error('image failed: ' + i.src.slice(0, 80)); })));
+await Promise.all([500, 700, 900].map(w => document.fonts.load(`${w} 40px "Chiron GoRound TC"`, document.body.textContent.slice(0, 0) + stage.textContent)));
+seek(0); window.ready = true;
+if (!new URLSearchParams(location.search).has('render')) { const t0 = performance.now(); (function loop() { seek((performance.now() - t0) / 1000 % 21); requestAnimationFrame(loop); })(); stage.style.zoom = innerHeight / H; }
+</script></body></html>
